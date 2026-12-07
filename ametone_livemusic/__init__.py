@@ -171,6 +171,14 @@ class Source:
         progress(100)
         return path
 
+    def cover(self, url: str) -> Optional[bytes]:
+        """The item's picture (archive.org's own image service; any image format)."""
+        identifier, _ = _parse(url)
+        req = urllib.request.Request(f"https://archive.org/services/img/{urllib.parse.quote(identifier)}", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = r.read(20 * 1024 * 1024 + 1)
+        return data if 0 < len(data) <= 20 * 1024 * 1024 else None
+
     def search(self, query: str, limit: int = 30) -> list:
         # The words in the name or the title (anywhere, a famous show that mentions a band once in a review outranks it).
         words = query.replace('"', " ")
