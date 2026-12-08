@@ -97,7 +97,9 @@ def _pick(identifier: str, name: Optional[str]) -> tuple:
     m = d["metadata"]
     tracks = _tracks(d)
     if name:
-        hit = next((f for f in tracks if f["name"] == name), None) or next((f for f in d.get("files", []) if f["name"] == name), None)
+        # A track, or another audio file of the item (a derived copy); never a file of another kind.
+        hit = next((f for f in tracks if f["name"] == name), None) or \
+            next((f for f in d.get("files", []) if f["name"] == name and f.get("format") in AUDIO), None)
         if not hit:
             raise ValueError("That file is not in this archive.org item.")
     elif len(tracks) == 1:
@@ -128,6 +130,10 @@ def _words(s: str) -> set:
     return set(re.findall(r"\w+", s.lower()))
 
 
+EXTS = {".mp3", ".flac", ".ogg", ".opus", ".m4a", ".wav", ".aif", ".aiff"}
+MAX_BYTES = 4 << 30
+
+
 class Source:
     api = 1
     id = "livemusic"
@@ -155,7 +161,9 @@ class Source:
     def fetch(self, url: str, dest_dir: str, item_id: str, progress: Callable[[float], None]) -> str:
         identifier, name = _parse(url)
         _, f = _pick(identifier, name)
-        ext = os.path.splitext(f["name"])[1].lower() or ".mp3"
+        ext = os.path.splitext(f["name"])[1].lower()
+        if ext not in EXTS:  # the name comes from the item's uploader: only a known audio extension is used
+            ext = ".mp3"
         path = os.path.join(dest_dir, item_id + ext)
         src = f"https://archive.org/download/{urllib.parse.quote(identifier)}/{urllib.parse.quote(f['name'])}"
         req = urllib.request.Request(src, headers={"User-Agent": UA})
@@ -165,6 +173,10 @@ class Source:
             while chunk := r.read(256 * 1024):
                 out.write(chunk)
                 got += len(chunk)
+                if got > MAX_BYTES:
+                    out.close()
+                    os.remove(path + ".part")
+                    raise ValueError("This archive.org file is larger than 4 GB.")
                 if total:
                     progress(min(99.0, got * 100 / total))
         os.replace(path + ".part", path)
@@ -181,7 +193,9 @@ class Source:
 
     def search(self, query: str, limit: int = 30) -> list:
         # The words in the name or the title (anywhere, a famous show that mentions a band once in a review outranks it).
-        words = query.replace('"', " ")
+        # The words as words: the search's own syntax characters are escaped, so a query cannot reach past its
+        # brackets into the filter.
+        words = re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", query).strip() or "*"
         q = f'(creator:({words}) OR title:({words})) AND {FILTER}'
         params = urllib.parse.urlencode({"q": q, "fl[]": "identifier", "rows": 8, "output": "json", "sort[]": "downloads desc"})
         docs = _get(f"https://archive.org/advancedsearch.php?{params}")["response"]["docs"]
