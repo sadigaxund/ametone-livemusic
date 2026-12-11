@@ -14,7 +14,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
-UA = "Ametone-livemusic/1.0 (+https://github.com/sadigaxund/Ametone)"
+UA = "Ametone-livemusic/1.2.0 (+https://github.com/sadigaxund/Ametone)"
 HOSTS = ("archive.org", "www.archive.org")
 AUDIO = {"VBR MP3", "MP3", "Flac", "FLAC", "24bit Flac", "Ogg Vorbis", "Apple Lossless Audio", "WAVE", "AIFF"}
 LOSSLESS = {"Flac", "FLAC", "24bit Flac", "Apple Lossless Audio", "WAVE", "AIFF"}
@@ -182,6 +182,23 @@ class Source:
         os.replace(path + ".part", path)
         progress(100)
         return path
+
+    def items(self, url: str) -> Optional[list]:
+        """The tracks of a show's link, as search results to pick from (Ametone's optional `items`); None for a link
+        that is not archive.org's, or that names one track or an item with only one."""
+        got = _parse(url)
+        if not got or got[1]:
+            return None
+        identifier = got[0]
+        d = _meta(identifier)
+        m = d["metadata"]
+        coll = m.get("collection")
+        if "etree" not in (coll if isinstance(coll, list) else [coll]):
+            return None  # not a Live Music Archive show: another plugin's to list
+        tracks = _tracks(d)
+        if len(tracks) < 2:
+            return None
+        return [_describe(identifier, m, f) for f in tracks]
 
     def cover(self, url: str) -> Optional[bytes]:
         """The item's picture (archive.org's own image service; any image format)."""
